@@ -1,0 +1,37 @@
+name: Validate action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - name: Validate action.yml schema, SHA pins, and shell safety
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          import yaml
+
+          raw = Path("action.yml").read_text(encoding="utf-8")
+          assert "eval " not in raw, "action.yml must not use bash eval"
+          doc = yaml.safe_load(raw)
+          assert doc["runs"]["using"] == "composite"
+          for k in ("mode", "command", "kernel-spec", "args", "airlean", "require-gpu", "baseline"):
+              assert k in doc["inputs"], f"missing input {k}"
+          for k in ("exit-code", "sarif", "json", "html", "diff-json", "osv-json"):
+              assert k in doc["outputs"], f"missing output {k}"
+
+          uses_re = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$", re.M)
+          pin_re = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
+          for ref, rest in uses_re.findall(raw):
+              assert pin_re.fullmatch(ref) and re.match(r"\s+#\s*v\d", rest), f"unpinned action: {ref}"
+          print("action.yml validated cleanly.")
+          PY
