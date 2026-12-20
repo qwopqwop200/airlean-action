@@ -131,6 +131,13 @@ runs:
       shell: bash
       run: echo "::error title=AIRLean::AIRLean needs macOS with Metal (runs-on a macOS runner)"; exit 2
 
+    - name: Require source build for non-macOS OSV mode
+      if: runner.os != 'macOS' && inputs.mode == 'osv' && inputs.airlean != 'source'
+      shell: bash
+      run: |
+        echo "::error title=AIRLean::mode 'osv' on non-macOS requires airlean=source (wheels only bundle macOS arm64 Lean binaries)"
+        exit 2
+
     - name: Resolve baseline mode
       id: mode
       shell: bash
@@ -248,7 +255,7 @@ runs:
         fi
 
     - name: Cache the Lean build
-      if: inputs.airlean == 'source' && inputs.mode != 'osv' && github.event_name != 'pull_request_target'
+      if: inputs.airlean == 'source' && github.event_name != 'pull_request_target'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ${{ steps.install.outputs.src-dir }}/lean/.lake
@@ -257,7 +264,7 @@ runs:
     - name: Lean executables
       # elan with lean/lean-toolchain, then `lake build` of every executable AIRLean runs
       # (airlean.lean.exe.EXES); a cold build takes long, a cached one nothing
-      if: inputs.airlean == 'source' && inputs.mode != 'osv'
+      if: inputs.airlean == 'source'
       uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee  # v1.7.1
       with:
         lake-package-directory: ${{ steps.install.outputs.src-dir }}/lean
@@ -361,6 +368,9 @@ runs:
           write_output html ""
           write_output diff-json ""
           write_output osv-json "$out/airlean-osv.json"
+          write_output baseline-ready "false"
+          write_output html-exists "false"
+          write_output sarif-exists "false"
           exit 0
         fi
 
@@ -395,6 +405,9 @@ runs:
             write_output html ""
             write_output diff-json ""
             write_output osv-json ""
+            write_output baseline-ready "false"
+            write_output html-exists "false"
+            write_output sarif-exists "false"
             exit 0
           fi
           if [ "$eff_mode" = "pytest" ]; then
@@ -409,7 +422,6 @@ runs:
         baseline_file="$RUNNER_TEMP/airlean/baseline/baseline.json"
         pr_args=()
         if [ "$COMPARE_BASELINE" = "true" ] && [ -f "$baseline_file" ] && [ "$eff_mode" = "check" ]; then
-          pr_args+=(--new-since "$baseline_file")
           if [ "$CHANGED_SINCE" = "true" ]; then
             pr_args+=(--changed-since "$baseline_file")
           fi
@@ -429,11 +441,11 @@ runs:
             --json "$out/airlean.json" ${degraded[@]+"${degraded[@]}"} ${extra[@]+"${extra[@]}"} || code=$?
         elif [ "$eff_mode" = "pytest" ]; then
           pytest_bin=""
-          if command -v pytest >/dev/null 2>&1 && pytest --help 2>/dev/null | grep -q -- '--airlean'; then
+          if command -v pytest >/dev/null 2>&1 && pytest --help 2>/dev/null | grep -- '--airlean' >/dev/null; then
             pytest_bin="pytest"
           else
             tool_pytest="$(uv tool dir)/airlean/bin/pytest"
-            if [ -x "$tool_pytest" ] && "$tool_pytest" --help 2>/dev/null | grep -q -- '--airlean'; then
+            if [ -x "$tool_pytest" ] && "$tool_pytest" --help 2>/dev/null | grep -- '--airlean' >/dev/null; then
               pytest_bin="$tool_pytest"
             else
               echo "::error title=AIRLean::mode 'pytest' requires pytest with the airlean plugin installed in the same Python environment"
@@ -475,6 +487,22 @@ runs:
           diff_json="$out/airlean-diff.json"
           diff_md="$out/airlean-diff.md"
           diff_args=(--json "$diff_json" --format markdown --markdown "$diff_md")
+          fail_on_arg=""
+          i=0
+          while [ "$i" -lt "${#extra[@]}" ]; do
+            tok="${extra[$i]}"
+            if [ "$tok" = "--fail-on" ] && [ $((i + 1)) -lt "${#extra[@]}" ]; then
+              fail_on_arg="${extra[$((i + 1))]}"
+              i=$((i + 2))
+              continue
+            elif [ "${tok#--fail-on=}" != "$tok" ]; then
+              fail_on_arg="${tok#--fail-on=}"
+            fi
+            i=$((i + 1))
+          done
+          if [ -n "$fail_on_arg" ]; then
+            diff_args+=(--fail-on "$fail_on_arg")
+          fi
           if [ "${FAIL_ON_COVERAGE_DROP:-false}" = "true" ]; then
             diff_args+=(--fail-on-coverage-drop)
           fi
@@ -489,7 +517,7 @@ runs:
           case "$code" in
             2|4) ;;
             1)
-              if [ "$eff_mode" = "kernel" ]; then
+              if [ "$eff_mode" = "kernel" ] || [ "$eff_mode" = "check" ]; then
                 code="$diff_code"
               fi
               ;;
@@ -506,8 +534,18 @@ runs:
           esac
         fi
 
+        baseline_ready="false"
         if [ "$SAVE_BASELINE" = "true" ] && [ -f "$out/airlean.json" ] && { [ "$code" -eq 0 ] || [ "$code" -eq 1 ]; }; then
           cp "$out/airlean.json" "$baseline_file"
+          baseline_ready="true"
+        fi
+        html_exists="false"
+        if [ -n "$html_out" ] && [ -f "$html_out" ]; then
+          html_exists="true"
+        fi
+        sarif_exists="false"
+        if [ -f "$out/airlean.sarif" ]; then
+          sarif_exists="true"
         fi
 
         write_output exit-code "$code"
@@ -516,16 +554,19 @@ runs:
         write_output html "$html_out"
         write_output diff-json "$diff_json"
         write_output osv-json ""
+        write_output baseline-ready "$baseline_ready"
+        write_output html-exists "$html_exists"
+        write_output sarif-exists "$sarif_exists"
 
     - name: Save baseline
-      if: steps.mode.outputs.save == 'true' && inputs.mode != 'osv' && github.event_name != 'pull_request_target' && hashFiles(format('{0}/airlean/baseline/baseline.json', runner.temp)) != ''
+      if: steps.mode.outputs.save == 'true' && inputs.mode != 'osv' && github.event_name != 'pull_request_target' && steps.check.outputs.baseline-ready == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ${{ runner.temp }}/airlean/baseline
         key: ${{ steps.mode.outputs.save-key }}
 
     - name: Upload HTML report
-      if: "!cancelled() && inputs.upload-html-artifact == 'true' && inputs.html-report == 'true' && hashFiles(steps.check.outputs.html) != ''"
+      if: "!cancelled() && inputs.upload-html-artifact == 'true' && inputs.html-report == 'true' && steps.check.outputs.html-exists == 'true'"
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: ${{ inputs.html-artifact-name }}
@@ -534,7 +575,7 @@ runs:
         retention-days: 14
 
     - name: Upload SARIF
-      if: "!cancelled() && inputs.upload-sarif == 'true' && hashFiles(steps.check.outputs.sarif) != ''"
+      if: "!cancelled() && inputs.upload-sarif == 'true' && steps.check.outputs.sarif-exists == 'true'"
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       with:
         sarif_file: ${{ steps.check.outputs.sarif }}
