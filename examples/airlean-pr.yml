@@ -15,12 +15,13 @@ jobs:
   airlean:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - id: airlean
         uses: qwopqwop200/airlean-action@v1
         with:
           mode: kernel
-          kernel-spec: examples/shader_project/launch_fixed.json
+          # Replace with the path to your repository's `airlean kernel` JSON spec.
+          kernel-spec: path/to/kernel-spec.json
           baseline: auto
           upload-sarif: "false"

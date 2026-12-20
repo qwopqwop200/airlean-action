@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability in airlean-action
+    url: https://github.com/qwopqwop200/airlean-action/security/advisories/new
+    about: Report security issues privately instead of opening a public issue.
+  - name: AIRLean bug, false positive, or feature request
+    url: https://github.com/qwopqwop200/AIRLean/issues
+    about: Issues in AIRLean itself belong in qwopqwop200/AIRLean.
+  - name: Bug in MLX, PyTorch, llama.cpp, or Apple's frameworks
+    url: https://github.com/qwopqwop200/AIRLean/blob/main/.github/SECURITY.md#bugs-that-airlean-finds-in-other-projects
+    about: Report upstream library bugs through the project's own channel.
