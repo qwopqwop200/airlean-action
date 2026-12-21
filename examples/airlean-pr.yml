@@ -17,11 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # Until `v1` is tagged and `airlean` 1.0.0 is published to PyPI, use `@main`
+      # (or a pinned commit SHA) with `airlean: source`. Once released, `@v1` and
+      # the default `airlean: "airlean>=1,<2"` wheel install can be used.
       - id: airlean
-        uses: qwopqwop200/airlean-action@v1
+        uses: qwopqwop200/airlean-action@main
         with:
           mode: kernel
           # Replace with the path to your repository's `airlean kernel` JSON spec.
           kernel-spec: path/to/kernel-spec.json
+          airlean: source
           baseline: auto
           upload-sarif: "false"

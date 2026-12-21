@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `v1` / `main` | Yes |
-| `< v1` | No |
+| `main` (and `v1` once tagged) | Yes |
+| Earlier / untagged branches | No |
 
 ## CI security notes
 

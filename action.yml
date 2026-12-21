@@ -29,10 +29,11 @@ inputs:
     default: ""
   airlean:
     description: >-
-      What to install: by default `airlean>=1,<2` (the published macOS arm64 wheel carrying the
-      Lean executables). Pass a pip requirement or wheel URL (e.g. `airlean==1.0.0`), or
-      `source` to install AIRLean from a source checkout (`$GITHUB_WORKSPACE` if it is AIRLean,
-      otherwise a shallow clone of `qwopqwop200/AIRLean`) and build the Lean executables (cached).
+      What to install: by default `airlean>=1,<2` (once `v1.0.0` is published to PyPI as a
+      macOS arm64 wheel carrying the Lean executables). Pass a pip requirement or wheel URL,
+      or `source` to install AIRLean from a source checkout (`$GITHUB_WORKSPACE` if it is
+      AIRLean, otherwise a shallow clone of `qwopqwop200/AIRLean`) and build the Lean
+      executables (cached). Until PyPI publication, pass `source` or a direct wheel URL.
     required: false
     default: "airlean>=1,<2"
   airlean-ref:
@@ -44,23 +45,28 @@ inputs:
   require-gpu:
     description: >-
       Fail with exit code 3 when `airlean doctor` cannot access an Apple Metal GPU instead
-      of degrading to `--no-gpu` (note: free GitHub-hosted macOS runners expose only a
-      paravirtual Metal device and will always fail with `require-gpu: "true"`).
+      of degrading to `--no-gpu` / `--airlean-no-gpu` (note: free GitHub-hosted macOS VM
+      runners expose only a paravirtual Metal device rather than a physical Apple GPU family
+      and typically fail with `require-gpu: "true"`; hosted VM behavior has not been measured).
     required: false
     default: "false"
   baseline:
     description: >-
-      PR-mode baseline handling: `auto` (save on push, restore+diff on pull_request),
-      `save`, `compare`, or `off`.
+      PR-mode baseline handling: `auto` (save on `push`, restore+diff on `pull_request` /
+      `pull_request_target`), `save`, `compare`, or `off` (save is skipped on
+      `pull_request_target`; save and restore are skipped in `mode: osv`).
     required: false
     default: "auto"
   baseline-key:
-    description: Cache key prefix used to save and restore the baseline findings JSON.
+    description: >-
+      Cache key prefix used to save and restore the baseline findings JSON (must be
+      non-empty and contain no commas or control characters).
     required: false
     default: "airlean-baseline"
   changed-since:
     description: >-
-      When a baseline is restored, also pass `--changed-since` to skip unchanged kernels.
+      When a baseline is restored in `check` mode, also pass `--changed-since` to skip
+      unchanged kernels.
     required: false
     default: "false"
   fail-on-coverage-drop:
@@ -76,7 +82,8 @@ inputs:
     default: "true"
   upload-html-artifact:
     description: >-
-      Upload the generated HTML report as a workflow artifact (`actions/upload-artifact`).
+      Upload the generated HTML report as a workflow artifact (`actions/upload-artifact`,
+      14-day retention).
     required: false
     default: "false"
   html-artifact-name:
@@ -85,7 +92,8 @@ inputs:
     default: "airlean-report"
   cache-results:
     description: >-
-      Cache AIRLean's compiled AIR and analysis result cache (`out/cache`) across CI runs.
+      Cache AIRLean's compiled AIR and analysis result cache (`$AIRLEAN_OUT/cache`) across
+      CI runs (skipped in `osv` mode and on `pull_request_target`).
     required: false
     default: "false"
   upload-sarif:
@@ -105,13 +113,13 @@ outputs:
     description: The exit status of the selected AIRLean mode (https://github.com/qwopqwop200/AIRLean/blob/main/docs/usage.md#exit-codes).
     value: ${{ steps.check.outputs.exit-code }}
   sarif:
-    description: Path of the SARIF 2.1.0 file.
+    description: Path of the SARIF 2.1.0 file (empty in `osv` mode or when `require-gpu` fails early).
     value: ${{ steps.check.outputs.sarif }}
   json:
-    description: Path of the findings document (docs/schema/findings-v1.json).
+    description: Path of the findings document (https://github.com/qwopqwop200/AIRLean/blob/main/docs/schema/findings-v1.json; empty in `osv` mode or when `require-gpu` fails early).
     value: ${{ steps.check.outputs.json }}
   html:
-    description: Path of the standalone offline HTML report (empty when disabled).
+    description: Path of the standalone offline HTML report (empty when disabled, in `osv` mode, or when `require-gpu` fails early).
     value: ${{ steps.check.outputs.html }}
   diff-json:
     description: Path of the `airlean diff` JSON when a baseline was compared (empty otherwise).
@@ -199,7 +207,7 @@ runs:
         AIRLEAN_REF: ${{ inputs.airlean-ref }}
         MODE: ${{ inputs.mode }}
       run: |
-        # Default installs the macOS arm64 wheel carrying the Lean executables.
+        # Default installs the macOS arm64 wheel carrying the Lean executables (once published).
         # Pass `airlean: source` to install from a source checkout ($GITHUB_WORKSPACE if AIRLean,
         # otherwise a shallow clone of qwopqwop200/AIRLean) and build Lean via elan.
         case "$SPEC" in
@@ -262,8 +270,8 @@ runs:
         key: ${{ steps.install.outputs.lake-key }}
 
     - name: Lean executables
-      # elan with lean/lean-toolchain, then `lake build` of every executable AIRLean runs
-      # (airlean.lean.exe.EXES); a cold build takes long, a cached one nothing
+      # elan with lean/lean-toolchain, then `lake build` of the production Lean multicall binary
+      # (airlean.lean.exe.PROD_BIN); a cold build is slow, while a cached build is fast.
       if: inputs.airlean == 'source'
       uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee  # v1.7.1
       with:
