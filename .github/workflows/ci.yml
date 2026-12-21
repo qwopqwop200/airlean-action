@@ -37,7 +37,7 @@ jobs:
           assert isinstance(desc, str) and "\n" not in desc, "action.yml description must be a single-line string"
           assert len(desc) <= 125, f"action.yml description is {len(desc)} chars (Marketplace limit is 125)"
 
-          for k in (
+          expected_inputs = (
               "mode",
               "command",
               "kernel-spec",
@@ -46,10 +46,40 @@ jobs:
               "airlean-ref",
               "require-gpu",
               "baseline",
-          ):
-              assert k in doc["inputs"], f"missing input {k}"
-          for k in ("exit-code", "sarif", "json", "html", "diff-json", "osv-json", "baseline-restored"):
-              assert k in doc["outputs"], f"missing output {k}"
+              "baseline-key",
+              "changed-since",
+              "fail-on-coverage-drop",
+              "html-report",
+              "upload-html-artifact",
+              "html-artifact-name",
+              "cache-results",
+              "upload-sarif",
+              "sarif-category",
+          )
+          assert set(doc["inputs"]) == set(expected_inputs), (
+              f"inputs mismatch: {sorted(doc['inputs'])} vs {sorted(expected_inputs)}"
+          )
+          expected_outputs = (
+              "exit-code",
+              "sarif",
+              "json",
+              "html",
+              "diff-json",
+              "osv-json",
+              "baseline-restored",
+          )
+          assert set(doc["outputs"]) == set(expected_outputs), (
+              f"outputs mismatch: {sorted(doc['outputs'])} vs {sorted(expected_outputs)}"
+          )
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          for section, expected in (("## Inputs", expected_inputs), ("## Outputs", expected_outputs)):
+              assert section in readme, f"README.md missing {section}"
+              block = readme.split(section, 1)[1].split("\n## ", 1)[0]
+              found = re.findall(r"^\|\s*`([^`]+)`\s*\|", block, re.M)
+              assert set(found) == set(expected), (
+                  f"README.md {section} keys mismatch: {sorted(found)} vs {sorted(expected)}"
+              )
 
           uses_re = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$", re.M)
           pin_re = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
@@ -68,16 +98,24 @@ jobs:
               )
           assert run_steps > 0, "expected at least one run step in action.yml"
 
+          for wf_path in sorted(Path(".github/workflows").glob("*.yml")):
+              wf_raw = wf_path.read_text(encoding="utf-8")
+              for ref, rest in uses_re.findall(wf_raw):
+                  if not ref.startswith("qwopqwop200/airlean-action@"):
+                      assert pin_re.fullmatch(ref) and re.match(r"\s+#\s*v\d", rest), (
+                          f"unpinned third-party action in {wf_path}: {ref}"
+                      )
+
           ex_path = Path("examples/airlean-pr.yml")
           ex_raw = ex_path.read_text(encoding="utf-8")
           ex_doc = yaml.safe_load(ex_raw)
           assert isinstance(ex_doc, dict), f"{ex_path} must parse as a YAML mapping"
           assert (True in ex_doc or "on" in ex_doc) and "jobs" in ex_doc, f"{ex_path} missing on/jobs"
           for ref, rest in uses_re.findall(ex_raw):
-              if ref.startswith("actions/"):
+              if not ref.startswith("qwopqwop200/airlean-action@"):
                   assert pin_re.fullmatch(ref) and re.match(r"\s+#\s*v\d", rest), (
                       f"unpinned third-party action in {ex_path}: {ref}"
                   )
 
-          print(f"action.yml ({run_steps} bash steps) and {ex_path} validated cleanly.")
+          print(f"action.yml ({run_steps} bash steps), README.md, workflows, and {ex_path} validated cleanly.")
           PY
